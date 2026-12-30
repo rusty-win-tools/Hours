@@ -17,7 +17,7 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Hours.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Hours/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## From project to invoice
 
@@ -39,6 +39,16 @@ Charges are calculated in integer cents, rounding each line to the nearest cent 
 - Only confirmed intervals count. Switching away, inaccessible processes, idle time, clock changes or long sampling gaps interrupt an interval. At the 1–30 minute idle cutoff, Hours excludes the quiet tail back to the last input. Reading or calls can be quiet too; always review. Sampling can miss brief switches and undercount at boundaries. A session ends after 24 hours at most.
 - Data is plain local JSON in `%LOCALAPPDATA%\Hours\hours.json`. During timing, `capture.json` checkpoints intervals and approximately every 15 seconds of active work. After an interruption, recover those intervals to Review; timing does not resume automatically. Session numbers prevent duplicate recovery. Keep private backups and protect exported files. App names and idle metadata are not included in invoices or CSV unless entered in descriptions.
 - Entries are stored as UTC instants and displayed in the current Windows time zone. Ambiguous or nonexistent local times cannot be newly entered. Individual entries may span up to 24 elapsed hours. The local ledger supports 100,000 entries.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
 
 ## Build and test
 
