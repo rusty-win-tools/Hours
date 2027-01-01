@@ -47,6 +47,13 @@ Charges are calculated in integer cents, rounding each line to the nearest cent 
 - Data is plain local JSON in `%LOCALAPPDATA%\Rusty\Hours.WinUI\hours.json`. During timing, `capture.json` checkpoints intervals and approximately every 15 seconds of active work. After an interruption, recover those intervals to Review; timing does not resume automatically. Session numbers prevent duplicate recovery. Keep private backups and protect exported files. App names and idle metadata are not included in invoices or CSV unless entered in descriptions.
 - Entries are stored as UTC instants and displayed in the current Windows time zone. Ambiguous or nonexistent local times cannot be newly entered. Individual entries may span up to 24 elapsed hours. The local ledger supports 100,000 entries.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
