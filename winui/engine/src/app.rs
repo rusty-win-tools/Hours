@@ -535,7 +535,7 @@ impl Hours {
             .truncate(false)
             .share_mode(0)
             .open(folder.join("ledger.lock"))
-            .context("Close any other Hours preview window first")?;
+            .context("Close any other Hours window first")?;
         let saved = read(&folder.join("hours.json"))?;
         let ledger: Ledger = saved
             .as_deref()

@@ -1,0 +1,22 @@
+<ResourceDictionary
+    x:Class="RustyPreview.LedgerRows"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:RustyPreview">
+    <DataTemplate x:Key="LedgerLine" x:DataType="local:LedgerLine">
+        <Grid ColumnDefinitions="2.8*,1.2*,1.7*,1.3*" ColumnSpacing="12"
+              ToolTipService.ToolTip="{x:Bind Description}" AutomationProperties.Name="{x:Bind Description}">
+            <StackPanel Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock Text="{x:Bind Detail}" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                           MaxLines="{x:Bind DetailLimit}" Visibility="{x:Bind ShowDetail}" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{x:Bind Status}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" TextAlignment="{x:Bind StatusAlignment}" Typography.NumeralAlignment="Tabular" />
+            <TextBlock Grid.Column="2" Text="{x:Bind Quantity}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
+            <TextBlock Grid.Column="3" Text="{x:Bind Value}" VerticalAlignment="Center" FontWeight="SemiBold"
+                       TextWrapping="Wrap" TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>
