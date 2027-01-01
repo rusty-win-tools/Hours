@@ -26,23 +26,30 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Actions(params UIElement[] children)
+    private static TextBlock Hint(string text)
     {
-        var panel = Stack(children);
-        panel.Orientation = Orientation.Horizontal;
-        return panel;
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        return hint;
     }
 
-    private static Grid Fields(params FrameworkElement[] children)
+    private static TextBlock TitleLine(string text)
     {
-        var grid = new Grid { ColumnSpacing = 10 };
-        foreach (var child in children)
-        {
-            Grid.SetColumn(child, grid.ColumnDefinitions.Count);
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.Children.Add(child);
-        }
-        return grid;
+        var title = Heading(text);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.TextTrimming = TextTrimming.None;
+        return title;
+    }
+
+    private static Grid Reading(string label, TextBlock value)
+    {
+        var caption = Hint(label);
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        value.TextWrapping = TextWrapping.Wrap;
+        value.TextTrimming = TextTrimming.None;
+        AutomationProperties.SetLabeledBy(value, caption);
+        return RustyUi.Cells((caption, 1), (value, 1.25));
     }
 
     private static Grid ListPage(FrameworkElement top, FrameworkElement middle, FrameworkElement bottom)
@@ -57,13 +64,6 @@ public sealed partial class MainWindow
         body.Children.Add(middle);
         body.Children.Add(bottom);
         return body;
-    }
-
-    private static ListView List(string title)
-    {
-        var list = new ListView();
-        AutomationProperties.SetName(list, title);
-        return list;
     }
 
     private void ActivateRow(ListView list, Func<Task> action)
@@ -82,20 +82,20 @@ public sealed partial class MainWindow
 
     private static ComboBox Options(string header, string[] items, int index) => new()
     {
-        Header = header, ItemsSource = items, SelectedIndex = index,
+        Header = header, ItemsSource = items, SelectedIndex = index, MinWidth = 0,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
 
     private static CalendarDatePicker DateField(string header, DateTimeOffset initial) => new()
     {
-        Header = header, Date = initial, HorizontalAlignment = HorizontalAlignment.Stretch,
+        Header = header, Date = initial, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch,
         MinDate = new DateTimeOffset(new DateTime(1970, 1, 1, 12, 0, 0)),
         MaxDate = new DateTimeOffset(new DateTime(2099, 12, 31, 12, 0, 0))
     };
 
     private static NumberBox Count(string header, int value, int min, int max) => new()
     {
-        Header = header, Value = value, Minimum = min, Maximum = max,
+        Header = header, Value = value, Minimum = min, Maximum = max, MinWidth = 0,
         SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
     };
 
@@ -104,10 +104,13 @@ public sealed partial class MainWindow
 
     private readonly Grid[] surfaces = Enumerable.Range(0, 6).Select(_ => new Grid()).ToArray();
     private readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly TextBlock elapsed = new() { FontSize = 54 };
+    private readonly LedgerRows ledgerRows = new();
+    private readonly TextBlock elapsed = RustyUi.Cell("", numeric: true);
     private readonly TextBlock running = Note("");
-    private readonly TextBlock removed = Note("");
-    private readonly TextBlock timingProject = Heading("");
+    private readonly TextBlock closedIntervals = RustyUi.Cell("", numeric: true);
+    private readonly TextBlock excluded = RustyUi.Cell("", numeric: true);
+    private readonly TextBlock selectedApps = Note("");
+    private readonly TextBlock timingProject = TitleLine("");
     private ScrollViewer? timingView, settingsEditor;
     private Func<bool>? settingsChanged;
     private TextBox? draftCurrency;
@@ -221,7 +224,7 @@ public sealed partial class MainWindow
             catch
             {
                 SetBody(Card(Stack(Heading("Could not open the ledger"),
-                    Note("Close other Hours preview windows or check the local data. No time entries were replaced."),
+                    Note("Close other Hours windows or check the local data. No time entries were replaced."),
                     ActionButton("Retry", () => Show(currentPage)))));
                 throw;
             }
@@ -252,10 +255,9 @@ public sealed partial class MainWindow
     {
         if (Active)
         {
-            timingProject.Text = $"Timing enabled · {Read(projects[SelectedProject], "label")}";
-            timingView ??= new ScrollViewer { Content = Stack(Card(Stack(timingProject,
-                elapsed, running, removed, ActionButton("Stop & review", StopTiming, true))),
-                Note("Only selected foreground applications count. The current interval is provisional. Closing Hours saves captured intervals for review.")) };
+            timingProject.Text = Read(projects[SelectedProject], "label");
+            selectedApps.Text = Read(projects[SelectedProject], "apps");
+            timingView ??= BuildTimingView();
             SetBody(timingView);
             return;
         }
@@ -266,9 +268,9 @@ public sealed partial class MainWindow
         }
         if (overview.GetProperty("recovery").ValueKind == JsonValueKind.Number)
         {
-            SetBody(Stack(Card(Stack(Heading("Interrupted timer session"),
-                Note($"Timing is off. Recover {overview.GetProperty("recovery")} intervals as drafts before making other changes. Nothing is billed."),
-                ActionButton("Recover to review", () => Change(new { op = "recover" }, 1), true)))));
+            SetBody(new ScrollViewer { Content = Stack(RustyUi.Empty("\uE823", "Interrupted timer session",
+                $"Timing is off. Recover {overview.GetProperty("recovery")} intervals as drafts before making other changes. Nothing is billed."),
+                ActionButton("Recover to review", () => Change(new { op = "recover" }, 1), true)) });
             return;
         }
         switch (currentPage)
@@ -280,6 +282,19 @@ public sealed partial class MainWindow
             case 4: ShowInvoices(); break;
             case 5: ShowSettings(); break;
         }
+    }
+
+    private ScrollViewer BuildTimingView()
+    {
+        elapsed.Style = StyleFor("SectionTitle");
+        elapsed.FontSize = 34;
+        var live = Card(Stack(RustyUi.Badge("Timing enabled"), timingProject,
+            Reading("Captured time", elapsed), running, ActionButton("Stop & review", StopTiming, true)));
+        var scope = Card(Stack(Heading("Selected applications"),
+            new ScrollViewer { Content = selectedApps, MaxHeight = 136 },
+            Reading("Closed intervals", closedIntervals), Reading("Idle time excluded", excluded),
+            Hint("Only selected foreground applications count. The current interval is provisional. Closing Hours saves captured intervals for review.")));
+        return new ScrollViewer { Content = RustyUi.Pair(live, scope, 720, 1.2) };
     }
 
     private async Task Poll()
@@ -298,8 +313,9 @@ public sealed partial class MainWindow
                 return;
             }
             elapsed.Text = Read(live, "elapsed");
-            running.Text = $"{Read(live, "focus")}\nSelected: {Read(projects[SelectedProject], "apps")}";
-            removed.Text = $"{live.GetProperty("pieces")} closed intervals   ·   {Read(live, "excluded")} idle time excluded";
+            running.Text = Read(live, "focus");
+            closedIntervals.Text = live.GetProperty("pieces").ToString();
+            excluded.Text = Read(live, "excluded");
         }
         finally { polling = false; }
     }
@@ -335,7 +351,7 @@ public sealed partial class MainWindow
             "Start timing")) return;
         elapsed.Text = "0:00:00";
         running.Text = "Starting…";
-        removed.Text = "";
+        closedIntervals.Text = excluded.Text = "—";
         await Change(new { op = "start", project = Id(chosen), confirmed = true }, 0);
     }
 
@@ -345,13 +361,17 @@ public sealed partial class MainWindow
         SetBody(new ScrollViewer { Content = page });
         if (projects.Length == 0)
         {
-            page.Children.Add(Card(Stack(Heading("Timing is off"), Note($"Choose your currency before creating a project. This ledger uses {Currency}."),
-                Actions(ActionButton("Create project", () => EditProject(null), true), ActionButton("Settings", () => Navigate(5))))));
+            page.Children.Add(RustyUi.Empty("\uE823", "Create your first project",
+                $"Timing is off. This ledger uses {Currency}. Choose your currency before creating a project for manual or app-based time."));
+            page.Children.Add(RustyUi.Toolbar(ActionButton("Create project", () => EditProject(null), true),
+                ActionButton("Settings", () => Navigate(5))));
             return;
         }
         var project = Options("Project", projects.Select(p => Read(p, "label")).ToArray(), SelectedProject);
-        var description = Note("");
+        var price = RustyUi.Cell("", numeric: true);
+        var applications = Note("");
         var begin = ActionButton("Start timing…", StartTiming, true);
+        var manual = ActionButton("Manual entry", () => EditEntry(null));
         void Describe()
         {
             if (project.SelectedIndex < 0) return;
@@ -359,20 +379,25 @@ public sealed partial class MainWindow
             projectId = Id(item);
             string apps = Read(item, "apps");
             begin.Visibility = ShowIf(apps.Length > 0);
-            description.Text = (Flag(item, "billable") ? $"{Currency} {Read(item, "rate")} / hour" : "Non-billable")
-                + $"   ·   {Settings.GetProperty("idle_minutes")} min idle cutoff\n"
-                + (apps.Length == 0 ? "Manual only. Edit this project to select applications." : $"Only while in front: {apps}");
+            manual.Style = apps.Length == 0 ? StyleFor("AccentButtonStyle") : null;
+            price.Text = Flag(item, "billable") ? $"{Currency} {Read(item, "rate")} / hour" : "Non-billable";
+            applications.Text = apps.Length == 0 ? "Manual only. Edit this project to select applications." : apps;
+            ToolTipService.SetToolTip(project, project.SelectedItem);
         }
         project.SelectionChanged += (_, _) => Describe();
         Describe();
-        page.Children.Add(Card(Stack(Heading("Timing is off"), project, description,
-            Actions(begin, ActionButton("Manual entry", () => EditEntry(null)),
-                ActionButton("Edit project & apps", () => EditProject(projects[SelectedProject]))))));
-        page.Children.Add(Card(Stack(Heading($"{overview.GetProperty("needs_review")} entries need review"),
-            Note("Resolve overlaps and check quiet tails before approving work. Only approved billable time can appear on a new invoice."),
-            Actions(ActionButton("Review time", () => { query = ""; reviewPage = 0; filter = 1; return Navigate(1); }),
-                ActionButton("Open timesheet", () => Navigate(3))))));
-        page.Children.Add(Note("No foreground or input sampling until you confirm a new session. Closing Hours stops timing."));
+        var timer = Card(Stack(RustyUi.Badge("Timing off"), project, Reading("Default rate", price),
+            Reading("Idle cutoff", RustyUi.Cell($"{Settings.GetProperty("idle_minutes")} min", numeric: true)),
+            RustyUi.Inset(Stack(Caption("Selected foreground applications"), new ScrollViewer { Content = applications, MaxHeight = 132 })),
+            RustyUi.Toolbar(begin, manual, ActionButton("Edit project & apps", () => EditProject(projects[SelectedProject]))),
+            Hint("No sampling until you confirm a new session. Closing Hours stops timing.")));
+        int pending = overview.GetProperty("needs_review").GetInt32();
+        var review = Card(Stack(Heading(pending == 1 ? "1 entry needs review" : $"{pending:N0} entries need review"),
+            Hint("Resolve overlaps and check quiet tails before approval. Only approved billable time can appear on a new invoice."),
+            RustyUi.Toolbar(ActionButton("Review time", () => { query = ""; reviewPage = 0; filter = 1; return Navigate(1); }),
+                ActionButton("Open timesheet", () => Navigate(3)))));
+        review.VerticalAlignment = VerticalAlignment.Top;
+        page.Children.Add(RustyUi.Pair(timer, review, 716, 1.32));
     }
 
     private async Task Form(string title, FrameworkElement body, string accept, Func<bool, Task> save,
@@ -438,8 +463,8 @@ public sealed partial class MainWindow
             projects.Length == 0 ? 0 : SelectedProject + 1);
         int chosen = -1;
         string combined = "";
-        await Form("Review application names", Stack(Note(names), project,
-            Note("Only executable names are used. No application will be opened. You can edit the names before saving the project. Timing remains off.")),
+        await Form("Review application names", Stack(project, RustyUi.Inset(Note(names)),
+            Hint("Only executable names are used. No application will be opened. You can edit the names before saving the project. Timing remains off.")),
             "Review project", async _ =>
             {
                 int index = project.SelectedIndex;
@@ -451,26 +476,47 @@ public sealed partial class MainWindow
 
     private void ShowProjects()
     {
-        var panel = Stack(Actions(ActionButton("New project", () => EditProject(null), true),
-            ActionButton("Settings", () => Navigate(5))),
-            Note(projects.Length == 0 ? "Create a project for manual time or optional foreground timing." :
-                "Rates apply only to new time. Client and project names lock after recording work. Drop .exe files to review their names."));
-        foreach (var project in projects)
+        var commands = RustyUi.Toolbar(ActionButton("New project", () => EditProject(null), true),
+            ActionButton("Settings", () => Navigate(5)));
+        var table = ledgerRows.Table("Projects", "Client & project", "Default", "Selected apps", $"Rate / h ({Currency})");
+        table.Show(projects.Select(project =>
         {
-            var buttons = Actions(ActionButton("Edit", () => EditProject(project)),
-                ActionButton("Use for timer", () => { projectId = Id(project); return Navigate(0); }));
-            if (!Flag(project, "used"))
-                buttons.Children.Add(ActionButton("Remove", async () =>
-                {
-                    if (await ConfirmAsync("Remove unused project?", $"Remove {Read(project, "label")}, its rate and app list?", "Remove"))
-                        await Change(new { op = "remove_project", id = Id(project) });
-                }));
-            var apps = Read(project, "apps");
-            var price = Flag(project, "billable") ? $"{Currency} {Read(project, "rate")} / hour" : "Non-billable";
-            panel.Children.Add(Card(Stack(Heading(Read(project, "label")),
-                Note($"{price}   ·   {(apps.Length == 0 ? "Manual only" : apps)}"), buttons)));
+            string apps = Read(project, "apps");
+            return new LedgerLine(Read(project, "label"), apps.Length == 0 ? "Manual only" : apps,
+                Flag(project, "billable") ? "Billable" : "Non-billable",
+                apps.Length == 0 ? "0" : apps.Split(',').Length.ToString(), Read(project, "rate"), DetailLimit: 2);
+        }), "No projects yet", "Create a client and project for manual entry or drop local .exe files to review their names.", SelectedProject);
+
+        JsonElement? Selected()
+        {
+            int index = table.List.SelectedIndex;
+            return index >= 0 && index < projects.Length ? projects[index] : null;
         }
-        SetBody(new ScrollViewer { Content = panel });
+        Task Edit() => Selected() is { } project ? EditProject(project) : Task.CompletedTask;
+        ActivateRow(table.List, Edit);
+        var remove = ActionButton("Remove", async () =>
+        {
+            if (Selected() is { } project && !Flag(project, "used") &&
+                await ConfirmAsync("Remove unused project?", $"Remove {Read(project, "label")}, its rate and app list?", "Remove"))
+                await Change(new { op = "remove_project", id = Id(project) });
+        });
+        var use = ActionButton("Use for timer", () =>
+        {
+            if (Selected() is not { } project) return Task.CompletedTask;
+            projectId = Id(project);
+            return Navigate(0);
+        });
+        var actions = RustyUi.Toolbar(ActionButton("Edit", Edit), use, remove);
+        void Describe()
+        {
+            actions.Visibility = ShowIf(Selected().HasValue);
+            remove.Visibility = ShowIf(Selected() is { } project && !Flag(project, "used"));
+        }
+        table.List.SelectionChanged += (_, _) => Describe();
+        Describe();
+        SetBody(ListPage(Stack(commands,
+            Hint("Rates apply only to new time. Client and project names lock after recording work. Drop .exe files to review their names.")),
+            table.Body, actions));
     }
 
     private Task EditProject(JsonElement? existing, string? suggested = null)
@@ -485,6 +531,8 @@ public sealed partial class MainWindow
         var billable = new CheckBox { Content = "Billable by default", IsChecked = existing is { } p && Flag(p, "billable") };
         var apps = Field("Optional executable names", suggested ?? Value("apps"), 7400);
         apps.PlaceholderText = "editor.exe, studio.exe";
+        apps.TextWrapping = TextWrapping.Wrap;
+        apps.MaxHeight = 124;
         var error = Note("");
         bool choosing = false;
         async Task Propose(string[]? paths)
@@ -529,9 +577,10 @@ public sealed partial class MainWindow
             catch (Exception ex) { error.Text = ex.Message; }
             finally { deferral.Complete(); }
         };
+        billable.VerticalAlignment = VerticalAlignment.Bottom;
         return Form(existing.HasValue ? "Edit project" : "New project",
-            Stack(customer, name, Fields(rate, billable), apps, pick, error,
-                Note("Enter names or drop .exe files onto the names field. Up to 24 exact names, not paths. All installations with the same name match. Saving (Ctrl+Enter) does not start timing.")),
+            Stack(customer, name, RustyUi.Pair(rate, billable, 312), apps, pick, error,
+                Hint("Enter names or drop .exe files onto the names field. Up to 24 exact names, not paths. All installations with the same name match. Saving (Ctrl+Enter) does not start timing.")),
             "Save project", _ => choosing ? throw new InvalidOperationException("Wait for the name check to finish.")
                 : Change(new { op = "project", id = existing?.GetProperty("id").GetUInt64(),
                 client = customer.Text, name = name.Text, rate = rate.Text, billable = billable.IsChecked == true, apps = apps.Text },
@@ -543,10 +592,13 @@ public sealed partial class MainWindow
         var search = Field("Client, project, note, app or #ID", query, 300);
         reviewSearch = search;
         var choice = Options("Status", reviewFilters, filter);
-        var list = List("Time entries");
-        var details = Note("Reading entries…");
-        details.MaxLines = 3;
-        var count = Note("");
+        var table = ledgerRows.Table("Time entries", "Entry & project", "Status", "Start / end", "Elapsed");
+        var list = table.List;
+        var details = Hint("");
+        details.MaxLines = 2;
+        details.TextTrimming = TextTrimming.CharacterEllipsis;
+        var count = Caption("Reading entries…");
+        count.Margin = new(4, 8, 4, 0);
         JsonElement[] rows = [];
         JsonElement? Selected() => list.SelectedIndex >= 0 && list.SelectedIndex < rows.Length ? rows[list.SelectedIndex] : null;
         Task Open() => Selected() is { } item ? OpenEntry(item) : Task.CompletedTask;
@@ -566,6 +618,10 @@ public sealed partial class MainWindow
                 await Change(new { op = "remove_entry", id = Id(row) });
         }
         var remove = ActionButton("Remove", Remove);
+        var actions = RustyUi.Toolbar(edit, overlap, remove);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        var footer = RustyUi.Inset(RustyUi.Pair(details, actions, 604, .84));
+        footer.Visibility = Visibility.Collapsed;
         list.PreviewKeyDown += async (_, args) =>
         {
             if (args.Key != VirtualKey.Delete || hostDialog || !Editable) return;
@@ -576,17 +632,18 @@ public sealed partial class MainWindow
         {
             var row = Selected();
             bool billed = row is { } record && record.GetProperty("invoice").ValueKind == JsonValueKind.Number;
-            edit.Visibility = ShowIf(row.HasValue);
+            footer.Visibility = ShowIf(row.HasValue);
             edit.Content = billed ? "View invoice" : "Review";
             remove.Visibility = ShowIf(row.HasValue && !billed);
             overlap.Visibility = ShowIf(row is { } candidate && candidate.GetProperty("overlap").ValueKind == JsonValueKind.Number);
-            details.Text = row is { } item ? $"{Read(item, "label")}\n{Read(item, "note")}   {Read(item, "activity")}"
-                : "No matching entries. Try a different filter or add time.";
+            details.Text = row is { } item ? $"#{Id(item)}  ·  " +
+                (Flag(item, "billable") ? $"{Currency} {Read(item, "rate")} / hour" : "Non-billable") +
+                (Read(item, "note") is { Length: > 0 } note ? $"\n{note}" : "") : "";
             ToolTipService.SetToolTip(details, details.Text);
         }
         list.SelectionChanged += (_, _) => Describe();
-        var previous = new Button { Content = "Previous" };
-        var next = new Button { Content = "Next" };
+        var previous = IconButton("\uE76B", "Previous entries");
+        var next = IconButton("\uE76C", "Next entries");
         int generation = 0;
         var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(240) };
         search.TextChanged += (_, _) => { delay.Stop(); delay.Start(); };
@@ -608,12 +665,15 @@ public sealed partial class MainWindow
             if (currentPage != 1 || reviewSearch != search || Active || request != generation) return;
             reviewPage = result.GetProperty("page").GetInt32();
             rows = result.GetProperty("items").EnumerateArray().ToArray();
-            count.Text = $"{result.GetProperty("total")} matching · Page {reviewPage + 1}";
+            count.Text = rows.Length == 0 ? "No results" : $"{result.GetProperty("total")} matching · Page {reviewPage + 1}";
             previous.Visibility = ShowIf(reviewPage > 0);
             next.Visibility = ShowIf(Flag(result, "more"));
-            list.ItemsSource = rows.Select(row => $"{Read(row, "label")}\n{Read(row, "start")} – {Read(row, "end")}   ·   " +
-                $"{(Read(row, "activity") is { Length: > 0 } activity ? activity : "Manual")}   ·   {Read(row, "note")}").ToArray();
-            list.SelectedIndex = rows.Length > 0 ? 0 : -1;
+            table.Show(rows.Select(row =>
+            {
+                string detail = Read(row, "activity") is { Length: > 0 } activity ? activity : "Manual";
+                if (Read(row, "note") is { Length: > 0 } note) detail += $" · {note}";
+                return LedgerLine.Review(Read(row, "label"), detail, $"{Read(row, "start")}\n{Read(row, "end")}");
+            }), "No matching entries", "Try another status, clear the search or add a manual entry.");
             Describe();
         }
         search.KeyDown += async (_, args) =>
@@ -626,9 +686,10 @@ public sealed partial class MainWindow
         {
             if (choice.SelectedIndex >= 0) await GuardAsync(() => Fetch(0));
         };
-        SetBody(ListPage(Stack(Fields(search, choice), Actions(ActionButton("Apply filter", () => Fetch(0)),
-                ActionButton("Manual entry", () => EditEntry(null)), previous, next, count)),
-            list, Card(Stack(details, Actions(edit, overlap, remove)))));
+        SetBody(ListPage(Stack(RustyUi.Pair(search, choice, 450, 2.3),
+                RustyUi.Toolbar(ActionButton("Apply filter", () => Fetch(0)),
+                    ActionButton("Manual entry", () => EditEntry(null)), previous, count, next)),
+            table.Body, footer));
         await Fetch(reviewPage);
     }
 
@@ -656,9 +717,13 @@ public sealed partial class MainWindow
         var start = Field("Started", Stamp("start", -30), 19);
         var end = Field("Ended", Stamp("end", 0), 19);
         var note = Field("Description · visible on invoices", old is { } e ? Read(e, "note") : "", 300);
+        note.TextWrapping = TextWrapping.Wrap;
+        note.MaxHeight = 102;
+        billable.VerticalAlignment = VerticalAlignment.Bottom;
         var message = Note("Checking rate and time…");
-        var form = Stack(selection, Note("Windows local time · YYYY-MM-DD HH:MM[:SS]"), start, end, note, Fields(rate, billable),
-            ActionButton("Use project defaults", () => { Defaults(); return Task.CompletedTask; }), message);
+        var form = Stack(selection, Hint("Windows local time · YYYY-MM-DD HH:MM[:SS]"),
+            RustyUi.Pair(start, end, 380), note, RustyUi.Pair(rate, billable, 250, 1.35),
+            ActionButton("Use project defaults", () => { Defaults(); return Task.CompletedTask; }), RustyUi.Inset(message));
         if (old is { } original && Read(original, "activity") is { Length: > 0 } activity)
         {
             form.Children.Add(Note(activity));
@@ -721,8 +786,10 @@ public sealed partial class MainWindow
         var customer = Options("Client", ["All clients", .. clients], Array.IndexOf(clients, client) + 1);
         var billable = new CheckBox { Content = "Billable only", IsChecked = billableOnly };
         var summary = Note("Checking hours and overlaps…");
-        var list = List("Filtered timesheet");
-        var pageText = Note("");
+        var table = ledgerRows.Table("Filtered timesheet", "Entry, client & project", "Status", "Time / rate", "Amount");
+        var list = table.List;
+        var pageText = Caption("");
+        pageText.Margin = new(4, 8, 4, 0);
         int page = 0;
         int generation = 0;
         JsonElement[] items = [];
@@ -737,8 +804,8 @@ public sealed partial class MainWindow
         }
         SheetRange Applied() => shown is not null && shown == ReadRange() ? shown
             : throw new InvalidOperationException("Apply the changed date and client filters first.");
-        var previous = new Button { Content = "Previous" };
-        var next = new Button { Content = "Next" };
+        var previous = IconButton("\uE76B", "Previous timesheet page");
+        var next = IconButton("\uE76C", "Next timesheet page");
         var invoice = ActionButton("Preview invoice", async () =>
         {
             var result = await CallAsync(new { op = "preview", range = Applied() });
@@ -772,14 +839,13 @@ public sealed partial class MainWindow
             page = result.GetProperty("page").GetInt32();
             previous.Visibility = ShowIf(page > 0);
             next.Visibility = ShowIf(Flag(result, "more"));
-            pageText.Text = $"{result.GetProperty("total")} entries · Page {page + 1}";
             items = result.GetProperty("items").EnumerateArray().ToArray();
-            list.ItemsSource = items.Select(item => Read(item, "label")).ToArray();
-            list.SelectedIndex = items.Length == 0 ? -1 : 0;
+            pageText.Text = items.Length == 0 ? "" : $"{result.GetProperty("total")} entries · Page {page + 1}";
+            table.Show(items.Select(item => LedgerLine.Charge(Read(item, "label"), false)),
+                "No matching time", "Adjust the dates, select a different client or include non-billable entries.");
             review.Visibility = csv.Visibility = ShowIf(items.Length > 0);
             invoice.Visibility = ShowIf(range.client is not null && Flag(result, "can_bill"));
-            summary.Text = items.Length == 0 ? "No matching entries. Adjust dates, client or billable filter."
-                : Read(result, "summary");
+            summary.Text = Read(result, "summary");
         }
         Task Preset(bool month)
         {
@@ -788,10 +854,16 @@ public sealed partial class MainWindow
             to.Date = new DateTimeOffset(today.AddHours(12));
             return Fetch(0);
         }
-        SetBody(ListPage(Stack(Fields(from, to, customer), Actions(billable, ActionButton("Apply", () => Fetch(0)),
-                ActionButton("This month", () => Preset(true)), ActionButton("Last 7 days", () => Preset(false))),
-                Actions(previous, next, pageText), summary),
-            list, Stack(Note("Inclusive dates by local start. Apply one client to invoice reviewed, unbilled time."), Actions(invoice, review, csv))));
+        invoice.Visibility = review.Visibility = csv.Visibility = Visibility.Collapsed;
+        previous.Visibility = next.Visibility = Visibility.Collapsed;
+        billable.VerticalAlignment = VerticalAlignment.Bottom;
+        var dates = RustyUi.Pair(from, to, 306);
+        var filters = RustyUi.Pair(dates, RustyUi.Pair(customer, billable, 300, 1.28), 654, 1.08);
+        var tools = RustyUi.Toolbar(ActionButton("Apply", () => Fetch(0)), ActionButton("This month", () => Preset(true)),
+            ActionButton("Last 7 days", () => Preset(false)), previous, pageText, next);
+        SetBody(ListPage(Stack(filters, tools, RustyUi.Inset(summary)), table.Body,
+            Stack(Hint("Inclusive dates by local start. Apply one client to invoice reviewed, unbilled time."),
+                RustyUi.Toolbar(invoice, review, csv))));
         await Fetch(0);
     }
 
@@ -825,17 +897,17 @@ public sealed partial class MainWindow
     private void ShowInvoices()
     {
         var history = overview.GetProperty("invoices").EnumerateArray().ToArray();
-        var list = List("Issued invoices");
-        list.ItemsSource = history.Select(inv => Read(inv, "label")).ToArray();
-        list.SelectedIndex = history.Length == 0 ? -1 : 0;
+        var table = ledgerRows.Table("Issued invoices", "Invoice & client", "Due", "Time worked", "Amount", numericStatus: true);
+        var list = table.List;
+        table.Show(history.Select(inv => LedgerLine.Invoice(Read(inv, "label"))),
+            "No invoices yet", "Set your invoice name in Settings, then choose one client in Timesheet to preview billable work.");
         Task Open() => list.SelectedIndex < 0 ? Task.CompletedTask
             : OpenIssued(history[list.SelectedIndex].GetProperty("number").GetUInt64());
         var open = ActionButton("View invoice", Open, true);
         ActivateRow(list, Open);
         open.Visibility = ShowIf(history.Length != 0);
-        SetBody(ListPage(Note(history.Length == 0 ? "No invoices yet. Set your invoice name in Settings, then choose one client in Timesheet."
-            : "Issued lines are locked. Save another copy with the original number and terms."), list,
-            Actions(open, ActionButton("Timesheet", () => Navigate(3)))));
+        SetBody(ListPage(Hint("Issued lines are locked. Save another copy with the original number and terms."), table.Body,
+            RustyUi.Toolbar(open, ActionButton("Timesheet", () => Navigate(3)), ActionButton("Settings", () => Navigate(5)))));
     }
 
     private async Task OpenIssued(ulong number)
@@ -848,11 +920,12 @@ public sealed partial class MainWindow
     private void ShowInvoice(JsonElement invoice, bool issued, bool reserved)
     {
         ulong number = invoice.GetProperty("number").GetUInt64();
-        var lines = List("Invoice lines");
-        lines.ItemsSource = invoice.GetProperty("lines").Deserialize<string[]>();
+        var table = ledgerRows.Table("Invoice lines", "Entry & project", "Elapsed", "Hourly rate", "Amount", numericStatus: true);
+        table.Show(invoice.GetProperty("lines").EnumerateArray().Select(line => LedgerLine.Charge(line.GetString() ?? "", true)),
+            "No invoice lines", "Open Timesheet to check the selected dates and client.", -1);
         var description = reserved ? "Interrupted issue: the file may already exist. Save this same invoice under a new name to finish, without a second charge."
             : issued ? "Original issued invoice. Saving another copy does not bill again." : "Preview only. Issuing will permanently lock these time entries.";
-        var actions = Actions(ActionButton(issued ? "Save another copy" : reserved ? "Finish invoice" : "Issue & save HTML", async () =>
+        var actions = RustyUi.Toolbar(ActionButton(issued ? "Save another copy" : reserved ? "Finish invoice" : "Issue & save HTML", async () =>
         {
             if (!issued && !await ConfirmAsync(reserved ? "Finish this invoice?" : "Issue this invoice?",
                 $"{Read(invoice, "label")}\nThe listed entries will be locked. A local HTML file will be saved. Nothing is sent.",
@@ -874,9 +947,13 @@ public sealed partial class MainWindow
             }
         }, true));
         if (!reserved) actions.Children.Add(ActionButton("Back", Render));
-        SetBody(ListPage(Stack(Heading(Read(invoice, "label")),
-            Note($"{Read(invoice, "issuer")}   ·   {Read(invoice, "contact")}\nIssued {Read(invoice, "issued")}   ·   {Read(invoice, "elapsed")} worked   ·   {Read(invoice, "terms")}")),
-            lines, Stack(Note(description), actions)));
+        string identity = Read(invoice, "issuer");
+        if (Read(invoice, "contact") is { Length: > 0 } contact) identity += $"\n{contact}";
+        string terms = $"Issued {Read(invoice, "issued")}   ·   {Read(invoice, "elapsed")} worked";
+        if (Read(invoice, "terms") is { Length: > 0 } payment) terms += $"\n{payment}";
+        var header = Card(Stack(TitleLine(Read(invoice, "label")), RustyUi.Pair(Note(identity), Hint(terms), 520)));
+        SetBody(ListPage(new ScrollViewer { Content = header, MaxHeight = 165 }, table.Body,
+            Stack(Note(description), actions)));
     }
 
     private void ShowSettings()
@@ -890,6 +967,8 @@ public sealed partial class MainWindow
         var issuer = Field("Name or business", Read(Settings, "issuer"), 120);
         var contact = Field("Contact", Read(Settings, "contact"), 200);
         var terms = Field("Payment terms", Read(Settings, "terms"), 300);
+        contact.TextWrapping = terms.TextWrapping = TextWrapping.Wrap;
+        contact.MaxHeight = terms.MaxHeight = 102;
         var currency = Field("Currency", Currency, 3);
         draftCurrency = currency;
         currency.IsReadOnly = projects.Length > 0;
@@ -899,10 +978,13 @@ public sealed partial class MainWindow
             || terms.Text != Read(Settings, "terms") || currency.Text != Currency ||
             due.Value != Settings.GetProperty("due_days").GetInt32() || idle.Value != Settings.GetProperty("idle_minutes").GetInt32();
         var editor = new ScrollViewer();
-        editor.Content = Stack(Card(Stack(Heading("Invoice identity"), issuer, contact, terms,
-                Fields(currency, due), Note("One currency with two decimal places. Currency is fixed while projects exist."))),
-            Card(Stack(Heading("Optional app timing"), idle, Note("At the cutoff, the entire quiet tail is excluded. Check shorter tails in Review."))),
-            Actions(ActionButton("Save settings", async () =>
+        var identity = Card(Stack(Heading("Invoice identity"), issuer, contact, terms));
+        var billing = Card(Stack(Heading("Billing defaults"), RustyUi.Pair(currency, due, 262),
+            Hint("One currency with two decimal places. Currency is fixed while projects exist.")));
+        var timing = Card(Stack(Heading("Optional app timing"), idle,
+            Hint("At the cutoff, the entire quiet tail is excluded. Check shorter tails in Review.")));
+        editor.Content = Stack(RustyUi.Pair(identity, Stack(billing, timing), 708, 1.12),
+            RustyUi.Toolbar(ActionButton("Save settings", async () =>
             {
                 editor.IsEnabled = false;
                 try
